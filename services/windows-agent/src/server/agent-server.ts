@@ -7,6 +7,7 @@ import { PairingService } from '../security/pairing';
 import { RateLimiter } from '../security/rate-limiter';
 import { AgentDatabase } from '../storage/database';
 import { SessionManager } from '../sessions/session-manager';
+import { compactReplay } from '../terminal/compact-replay';
 import { ClientMessage, createServerMessage, parseClientMessage } from '../protocol/messages';
 
 interface ClientConnection {
@@ -283,6 +284,7 @@ export class AgentServer {
     this.dependencies.database.addAuditEvent({ event: 'device.connected', deviceId });
     this.send(connection, 'auth.success', message.requestId, {
       deviceId,
+      compactReplay: true,
       hostname: hostname(),
       ...(token ? { token } : {})
     });
@@ -328,7 +330,9 @@ export class AgentServer {
           latestSeq: result.replay.latestSeq,
           truncated: result.replay.truncated
         }, id);
-        for (const entry of result.replay.entries) {
+        const entries = message.payload.compactReplay
+          ? compactReplay(result.replay.entries) : result.replay.entries;
+        for (const entry of entries) {
           this.send(connection, 'terminal.output', message.requestId, { data: entry.data, seq: entry.seq }, id);
         }
         return;

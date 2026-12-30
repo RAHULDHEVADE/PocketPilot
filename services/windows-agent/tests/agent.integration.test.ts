@@ -155,11 +155,12 @@ test('real ConPTY and WebSocket lifecycle: pair, create, interact, reconnect, re
 
   await closeSocket(socket);
   const reconnect = await connect();
-  await authenticate(reconnect, paired.token);
+  const auth = await authenticate(reconnect, paired.token);
+  assert.equal(auth.payload.compactReplay, true);
 
   const attachAgain = nextMessage(reconnect, message => message.type === 'session.attached');
   const replayedOutput = nextMessage(reconnect, message => message.type === 'terminal.output' && String(message.payload.data).includes(marker));
-  send(reconnect, 'session.attach', { afterSeq: 0 }, session.id);
+  send(reconnect, 'session.attach', { afterSeq: 0, compactReplay: true }, session.id);
   const reattached = await attachAgain;
   const replay = await replayedOutput;
   assert.ok(Number(replay.payload.seq) > 0);

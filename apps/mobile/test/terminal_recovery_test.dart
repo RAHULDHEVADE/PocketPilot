@@ -11,6 +11,7 @@ import 'package:pocketpilot/features/terminal/terminal_screen.dart';
 import 'package:xterm_plus/xterm_plus.dart';
 
 class _Wire extends AgentSocket {
+  bool compact = false;
   final frames = StreamController<AgentMessage>.broadcast();
   final sent = <AgentMessage>[];
   bool open = false;
@@ -42,7 +43,11 @@ class _Wire extends AgentSocket {
         AgentMessage(
           type: 'auth.success',
           requestId: message.requestId,
-          payload: const {'token': 'test', 'deviceId': 'phone'},
+          payload: {
+            'token': 'test',
+            'deviceId': 'phone',
+            if (compact) 'compactReplay': true,
+          },
         ),
       );
     }
@@ -98,6 +103,7 @@ void main() {
       final sub = controller.terminalChunks.listen(seen.add);
       controller.resizeTerminal(40, 14);
       controller.attachSession('s');
+      expect(wire.attach.payload.containsKey('compactReplay'), isFalse);
       final oldId = wire.attach.requestId;
       wire.attached(100, 4200, truncated: true);
       wire.output(100, 'old');
@@ -160,11 +166,21 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('Restoring recent'), findsOneWidget);
+      final replayView = tester.widget<TerminalView>(find.byType(TerminalView));
+      int writes = 0;
+      void countWrites() {
+        writes++;
+      }
+
+      replayView.terminal.addListener(countWrites);
       for (int i = 500; i <= 4595; i++) {
         wire.output(i, '\x1b[32mLine $i\x1b[0m\r\n');
       }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      replayView.terminal.removeListener(countWrites);
+      expect(writes, lessThan(20));
+      expect(replayView.terminal.buffer.getText(), contains('Line 4595'));
       expect(find.textContaining('Recent output restored'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       expect(find.textContaining('Older lines expired'), findsNothing);
@@ -195,6 +211,75 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'warm return resumes the last rendered screen and draft sends once',
+    (tester) async {
+      final wire = _Wire()..compact = true;
+      final controller = await _setup(wire);
+      final time = DateTime.now();
+      final session = AgentSession(
+        id: 's',
+        name: 'Work',
+        shell: 'powershell',
+        cwd: '.',
+        state: 'running',
+        pid: 3,
+        exitCode: null,
+        createdAt: time,
+        updatedAt: time,
+      );
+      Widget page() => MaterialApp(
+        home: TerminalScreen(controller: controller, session: session),
+      );
+      await tester.pumpWidget(page());
+      await tester.pump();
+      expect(wire.attach.payload, {'afterSeq': 0, 'compactReplay': true});
+      wire.attached(1, 4096);
+      wire.output(4096, 'saved screen\r\n');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final original = tester
+          .widget<TerminalView>(find.byType(TerminalView))
+          .terminal;
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(controller.takeScreen('different'), isNull);
+      await tester.pumpWidget(page());
+      await tester.pump();
+      expect(wire.attach.payload['afterSeq'], 4096);
+      final resumed = tester
+          .widget<TerminalView>(find.byType(TerminalView))
+          .terminal;
+      expect(resumed, same(original));
+      expect(resumed.buffer.getText(), contains('saved screen'));
+      wire.attached(1, 4097);
+      wire.output(4097, 'new output');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(resumed.buffer.getText(), contains('new output'));
+      await tester.tap(find.text('Draft'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'never\rsubmit');
+      await tester.tap(find.text('Send text'));
+      await tester.pump();
+      expect(find.text('Use one line without control characters.'), findsOneWidget);
+      await tester.enterText(field, 'hello world');
+      expect(wire.sent.where((m) => m.type == 'terminal.input'), isEmpty);
+      await tester.tap(find.text('Send text'));
+      await tester.pump();
+      expect(
+        wire.sent.where((m) => m.type == 'terminal.input').single.payload,
+        {'data': 'hello world'},
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.disconnect();
+      expect(controller.takeScreen('s'), isNull);
       controller.dispose();
     },
   );

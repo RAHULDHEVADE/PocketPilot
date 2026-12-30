@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm_plus/xterm_plus.dart';
 
 import '../../core/network/agent_controller.dart';
 import '../../core/network/agent_protocol.dart';
+import 'draft_sheet.dart';
 
 class TerminalScreen extends StatefulWidget {
   const TerminalScreen({
@@ -26,6 +28,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
   final _shownSequence = ValueNotifier<int>(0);
   Timer? _statusTimer;
   bool _replaying = false;
+  final _pending = StringBuffer();
+  bool _pendingReplay = false;
+  int? _frame;
+  int _rendered = 0;
+  int _pendingSeq = 0;
+  Timer? _resizeTimer;
   StreamSubscription<TerminalChunk>? _chunksSubscription;
   late double _fontSize;
   bool _attached = false;
@@ -42,8 +50,64 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   void _jumpToLive() {
+    _flush();
     _followLatest();
     widget.controller.jumpToLive();
+  }
+
+  void _flush() {
+    if (_pending.isEmpty) return;
+    final data = _pending.toString();
+    _pending.clear();
+    _replaying = _pendingReplay;
+    try {
+      _terminal.write(data);
+      _rendered = _pendingSeq;
+    } finally {
+      _replaying = false;
+    }
+  }
+
+  void _receive(TerminalChunk chunk) {
+    if (widget.controller.activeSessionId != widget.session.id) return;
+    // Keep terminal replies disabled for every historical byte, even when
+    // replay and the first live output arrive during the same display frame.
+    if (_pendingReplay != chunk.replayed) _flush();
+    _pendingReplay = chunk.replayed;
+    _pendingSeq = chunk.sequence;
+    _pending.write(chunk.data);
+    final first = _frame == null;
+    if (first) {
+      _frame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _frame = null;
+        _flush();
+      });
+    }
+    if ((first && !chunk.replayed) ||
+        _pending.length >= 16384 ||
+        chunk.lastReplay ||
+        chunk.sequence == 0) {
+      _flush();
+    }
+    if (chunk.lastReplay) _followLatest();
+    if (_statusTimer?.isActive != true) {
+      _statusTimer = Timer(const Duration(milliseconds: 180), () {
+        _shownSequence.value = _rendered;
+      });
+    }
+  }
+
+  void _detach() {
+    if (!_attached) return;
+    _flush();
+    final c = widget.controller;
+    if (c.activeSessionId == widget.session.id) {
+      if (widget.session.isRunning) {
+        c.cacheScreen(widget.session.id, _terminal, _rendered);
+      }
+      c.detachSession();
+    }
+    _attached = false;
   }
 
   static const _functionKeys = [
@@ -64,40 +128,48 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void initState() {
     super.initState();
-    _terminal = Terminal(maxLines: 5000);
+    final saved = widget.controller.takeScreen(widget.session.id);
+    _terminal = saved?.terminal ?? Terminal(maxLines: 5000);
+    _rendered = saved?.sequence ?? 0;
+    _shownSequence.value = _rendered;
     _terminalController = TerminalController();
     _fontSize = widget.controller.fontSize;
     _terminal.onOutput = (data) {
       if (!_replaying) widget.controller.sendTerminalInput(data);
     };
-    _chunksSubscription = widget.controller.terminalChunks.listen((chunk) {
-      _replaying = chunk.replayed;
-      try {
-        _terminal.write(chunk.data);
-      } finally {
-        _replaying = false;
-      }
-      if (chunk.lastReplay) _followLatest();
-      if (_statusTimer?.isActive != true) {
-        _statusTimer = Timer(const Duration(milliseconds: 350), () {
-          _shownSequence.value = widget.controller.latestSequence;
-        });
-      }
-    });
+    _chunksSubscription = widget.controller.terminalChunks.listen(_receive);
     _terminal.onResize = (width, height, pixelWidth, pixelHeight) {
-      widget.controller.resizeTerminal(width, height);
+      _resizeTimer?.cancel();
+      // Keyboard animations generate multiple intermediate widths and heights.
+      _resizeTimer = Timer(const Duration(milliseconds: 65), () {
+        if (_attached &&
+            widget.controller.activeSessionId == widget.session.id) {
+          widget.controller.resizeTerminal(width, height);
+        }
+      });
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.controller.isConnected) return;
       _attached = true;
-      widget.controller.attachSession(widget.session.id);
+      _resizeTimer?.cancel();
+      widget.controller.resizeTerminal(
+        _terminal.viewWidth,
+        _terminal.viewHeight,
+      );
+      widget.controller.attachSession(widget.session.id, afterSeq: _rendered);
+      if (_rendered > 0) _followLatest();
     });
   }
 
   @override
   void dispose() {
-    if (_attached) widget.controller.detachSession();
-
+    _detach();
+    if (_frame != null) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(_frame!);
+    }
+    _terminal.onOutput = null;
+    _terminal.onResize = null;
+    _resizeTimer?.cancel();
     _chunksSubscription?.cancel();
     _statusTimer?.cancel();
     _shownSequence.dispose();
@@ -143,7 +215,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
           AnimatedBuilder(
-            animation: Listenable.merge([widget.controller, _shownSequence]),
+            animation: Listenable.merge([
+              widget.controller,
+              _shownSequence,
+              widget.controller.latencyMs,
+            ]),
             builder: (context, _) {
               final c = widget.controller;
               final status = !c.isConnected
@@ -155,8 +231,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   : widget.session.isRunning
                   ? 'Live'
                   : 'Exited';
+              final ping = c.isConnected ? c.latencyMs.value : null;
               return Text(
-                '${widget.session.shell.toUpperCase()} · $status #${_shownSequence.value}',
+                '$status #${_shownSequence.value}${ping == null ? '' : ' · $ping ms'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -198,11 +275,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
         PopupMenuButton<String>(
           onSelected: (value) {
             if (value == 'detach') {
-              widget.controller.detachSession();
-              _attached = false;
+              _detach();
               Navigator.pop(context);
             }
             if (value == 'reattach') {
+              _flush();
+              _rendered = 0;
               _terminal.write('\x1bc');
               _attached = true;
               widget.controller.attachSession(widget.session.id);
@@ -335,6 +413,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        SizedBox(
+                          height: 38,
+                          child: TextButton.icon(
+                            onPressed: () => showDraft(
+                              context,
+                              widget.controller,
+                              widget.session.id,
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: const Text('Draft'),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
                         _key('PgUp', '\x1b[5~', width: 50),
                         const SizedBox(width: 5),
                         _key('PgDn', '\x1b[6~', width: 50),

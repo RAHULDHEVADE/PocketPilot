@@ -1,5 +1,11 @@
 # Validation record
 
+## 0.1.3
+
+A clean checkout passed 21 Windows tests and 13 Flutter tests with no Flutter analysis findings. Checks include byte-preserving ANSI and Unicode replay, sequence boundaries, reopening the same emulator, rejecting control characters in drafts and sending an entire line without Enter.
+
+After building the agent, run `node scripts/Test-Latency.cjs` on Windows for a local control measurement. It creates a temporary in-memory agent on loopback, types arithmetic into real PowerShell, times the echoed characters and result, then stops the test agent. Network delay, Android rendering and external CLI processing are excluded. Repeat several times on an idle laptop to estimate normal variation.
+
 ## 0.1.1
 
 A fresh export of the staged source passed `npm ci --prefix services/windows-agent`, `flutter pub get` in the mobile folder and `npm run verify` from the repository root. All 20 Windows tests and 12 Flutter tests passed. Flutter analysis reported no issues.

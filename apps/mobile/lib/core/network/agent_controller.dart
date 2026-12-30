@@ -5,6 +5,7 @@ import 'dart:convert';
 import '../notifications/notification_bridge.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:xterm_plus/xterm_plus.dart' show Terminal;
 
 import 'agent_endpoint.dart';
 import 'agent_protocol.dart';
@@ -26,7 +27,12 @@ class AgentController extends ChangeNotifier {
   Timer? _pingTimer;
   Completer<void>? _authentication;
   final StreamController<TerminalChunk> _terminalChunks =
-      StreamController<TerminalChunk>.broadcast();
+      StreamController<TerminalChunk>.broadcast(sync: true);
+  final latencyMs = ValueNotifier<int?>(null);
+  final _pingClock = Stopwatch();
+  String? _pingId;
+  bool _compactReplay = false;
+  ({String id, Terminal terminal, int sequence})? _cachedScreen;
   AgentEndpoint? _endpoint;
   String? _token;
   String? _deviceId;
@@ -85,7 +91,8 @@ class AgentController extends ChangeNotifier {
 
   void resume() {
     if (isConnected) {
-      requestSessionList();
+      _ping();
+      if (_activeSessionId == null) requestSessionList();
     } else if (!_manualDisconnect &&
         !_connecting &&
         _autoReconnect &&
@@ -148,6 +155,7 @@ class AgentController extends ChangeNotifier {
       throw ArgumentError('Enter the pairing code and a device name.');
     }
     if (_connecting || isConnected) return;
+    _cachedScreen = null;
     _sessions = [];
     _activeSessionId = null;
     _manualDisconnect = false;
@@ -175,6 +183,9 @@ class AgentController extends ChangeNotifier {
     if (_disposed || _connecting || isConnected) return;
     _reconnectTimer?.cancel();
     _connecting = true;
+    _compactReplay = false;
+    _pingId = null;
+    latencyMs.value = null;
     _reconnecting = token != null && _reconnectAttempt > 0;
     _error = null;
     _authentication = Completer<void>();
@@ -237,9 +248,10 @@ class AgentController extends ChangeNotifier {
       _reconnecting = false;
       _reconnectAttempt = 0;
       _startPing();
-      requestSessionList();
       if (_activeSessionId != null) {
         _requestAttach(_latestSequence);
+      } else {
+        requestSessionList();
       }
       notifyListeners();
     } catch (error) {
@@ -266,6 +278,8 @@ class AgentController extends ChangeNotifier {
     switch (message.type) {
       case 'auth.success':
         if (_authentication?.isCompleted != false) return;
+        _compactReplay = message.payload['compactReplay'] == true;
+        if (_deviceId != message.payload['deviceId']) _cachedScreen = null;
         _deviceId = message.payload['deviceId'] as String?;
         _hostname = message.payload['hostname'] as String?;
         final returnedToken = message.payload['token'];
@@ -281,6 +295,7 @@ class AgentController extends ChangeNotifier {
         notifyListeners();
         break;
       case 'auth.failure':
+        _cachedScreen = null;
         final error = AgentProtocolException(
           message.payload['code'] as String? ?? 'AUTH_FAILED',
           message.payload['message'] as String? ?? 'Authentication failed.',
@@ -324,6 +339,7 @@ class AgentController extends ChangeNotifier {
         break;
       case 'session.closed':
       case 'terminal.exit':
+        if (message.sessionId == _cachedScreen?.id) _cachedScreen = null;
         if (message.sessionId == _activeSessionId) _attached = false;
         _alert('A terminal session ended', notifyExit);
         requestSessionList();
@@ -386,6 +402,10 @@ class AgentController extends ChangeNotifier {
         }
         break;
       case 'agent.pong':
+        if (message.requestId == _pingId) {
+          _pingId = null;
+          latencyMs.value = _pingClock.elapsedMilliseconds;
+        }
         break;
       case 'agent.status':
         _hostname = message.payload['hostname'] as String? ?? _hostname;
@@ -421,16 +441,37 @@ class AgentController extends ChangeNotifier {
   void renameSession(String sessionId, String name) =>
       _send('session.rename', {'name': name.trim()}, sessionId: sessionId);
   void closeSession(String sessionId) {
+    if (_cachedScreen?.id == sessionId) _cachedScreen = null;
     _send('session.close', const {}, sessionId: sessionId);
     if (_activeSessionId == sessionId) _activeSessionId = null;
   }
 
-  void attachSession(String sessionId) {
+  // Only one detached emulator is retained, in memory, for this paired client.
+  // A sequence is usable only together with the screen that consumed it.
+  void cacheScreen(String id, Terminal terminal, int sequence) {
+    if (_disposed ||
+        _manualDisconnect ||
+        _token == null ||
+        id != _activeSessionId ||
+        sequence <= 0) {
+      return;
+    }
+    _cachedScreen = (id: id, terminal: terminal, sequence: sequence);
+  }
+
+  ({String id, Terminal terminal, int sequence})? takeScreen(String id) {
+    final screen = _cachedScreen;
+    if (screen?.id != id) return null;
+    _cachedScreen = null;
+    return screen;
+  }
+
+  void attachSession(String sessionId, {int afterSeq = 0}) {
     if (_activeSessionId != null && _activeSessionId != sessionId) {
       _send('session.detach', const {}, sessionId: _activeSessionId);
     }
     _activeSessionId = sessionId;
-    _requestAttach(0);
+    _requestAttach(afterSeq);
     notifyListeners();
   }
 
@@ -451,7 +492,7 @@ class AgentController extends ChangeNotifier {
     _attachRequest = _requestId();
     _send(
       'session.attach',
-      {'afterSeq': after},
+      {'afterSeq': after, if (_compactReplay) 'compactReplay': true},
       sessionId: _activeSessionId,
       requestId: _attachRequest,
     );
@@ -491,16 +532,18 @@ class AgentController extends ChangeNotifier {
     }
     _activeSessionId = null;
     _attached = false;
+    if (isConnected) requestSessionList();
   }
 
-  void sendTerminalInput(String data) {
+  bool sendTerminalInput(String data) {
     final id = _activeSessionId;
     if (id != null &&
         attached &&
         data.isNotEmpty &&
         utf8.encode(data).length <= 16384) {
-      _send('terminal.input', {'data': data}, sessionId: id);
+      return _send('terminal.input', {'data': data}, sessionId: id);
     }
+    return false;
   }
 
   void resizeTerminal(int cols, int rows) {
@@ -516,13 +559,13 @@ class AgentController extends ChangeNotifier {
     }
   }
 
-  void _send(
+  bool _send(
     String type,
     Map<String, dynamic> payload, {
     String? sessionId,
     String? requestId,
   }) {
-    if (!isConnected) return;
+    if (!isConnected) return false;
     try {
       _socket.send(
         AgentMessage(
@@ -532,18 +575,31 @@ class AgentController extends ChangeNotifier {
           payload: payload,
         ),
       );
+      return true;
     } catch (error) {
       _error = error.toString();
       notifyListeners();
+      return false;
     }
   }
 
   void _startPing() {
     _pingTimer?.cancel();
-    _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      _send('agent.ping', const {});
-      requestSessionList();
+    _ping();
+    _pingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      _ping();
+      if (_activeSessionId == null && timer.tick % 3 == 0) {
+        requestSessionList();
+      }
     });
+  }
+
+  void _ping() {
+    _pingId = _requestId();
+    _pingClock
+      ..reset()
+      ..start();
+    _send('agent.ping', const {}, requestId: _pingId);
   }
 
   void _scheduleReconnect() {
@@ -578,6 +634,9 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
+    _cachedScreen = null;
+    _pingId = null;
+    latencyMs.value = null;
     _manualDisconnect = true;
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
@@ -604,6 +663,8 @@ class AgentController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cachedScreen = null;
+    latencyMs.dispose();
     _noticeTimer?.cancel();
     _redrawTimer?.cancel();
     _manualDisconnect = true;

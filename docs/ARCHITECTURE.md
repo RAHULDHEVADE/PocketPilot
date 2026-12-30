@@ -12,7 +12,9 @@ The private connection goes from the Android app through Tailscale Serve over WS
 
 ## Android
 
-Flutter uses the xterm_plus ANSI terminal, a real two-way WebSocket, per-device Android secure storage, and a native Kotlin notification channel. The phone stores the exact origin with the token. Reconnection uses increasing delays up to 30 seconds and a fresh session list. A still-open terminal requests output after its last sequence number. Reopening a terminal from the list asks for all retained output. Old input is never resent automatically.
+Flutter uses the xterm_plus ANSI terminal, a real two-way WebSocket, per-device Android secure storage, and a native Kotlin notification channel. The phone stores the exact origin with the token. Reconnection uses increasing delays up to 30 seconds. An active terminal reattaches immediately after authentication. The client retains one detached emulator in memory for the same session and resumes at its last rendered sequence. Manual disconnect and credential changes clear the cached screen. Cold opens fetch retained output. Old input is never resent automatically.
+
+The client writes the first live chunk immediately, groups bursts until a frame or a 16,384-character threshold, and keeps terminal responses disabled during replay. Keyboard-driven viewport changes settle for 65 ms before resizing the PTY. The latency indicator measures application ping to pong with a monotonic timer every five seconds. A local draft goes to the socket in one explicit action without an Enter key.
 
 The client can alert on connection changes, errors and attached terminal exits when allowed to run. There is no cloud push provider, Android foreground service or guaranteed background delivery. A process paused or killed by Android may see events only on reconnect. PocketPilot cannot recognize every arbitrary CLI question or task completion. The notification text excludes terminal contents.
 

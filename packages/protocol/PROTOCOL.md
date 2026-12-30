@@ -70,6 +70,8 @@ Requires `sessionId`. Names are trimmed and limited to 64 characters.
 
 Requires `sessionId`. `afterSeq` is optional and non-negative. The server sends retained terminal output newer than this sequence, together with explicit replay truncation metadata when earlier output is no longer available.
 
+If and only if `auth.success` advertises `compactReplay: true`, the client can send `compactReplay: true` in the attach payload. The server then joins adjacent history chunks up to 16 KiB per frame, keeping larger individual chunks intact. The frame's `seq` identifies its final chunk. Apply the whole frame before saving the cursor. Live output is forwarded immediately. Clients omitting this option receive individual chunks.
+
 ### `session.detach`
 
 ```json
@@ -122,7 +124,7 @@ Requests an application-level pong response.
 
 | Type | Payload |
 |---|---|
-| `auth.success` | `{deviceId, hostname, token?}`. `token` is returned only after successful pairing. |
+| `auth.success` | `{deviceId, hostname, token?, compactReplay?}`. `token` is returned only after successful pairing. |
 | `auth.failure` | `{code, message}` |
 | `session.created` | `{session}` |
 | `session.list.result` | `{sessions}` |

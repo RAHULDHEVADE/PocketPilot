@@ -21,6 +21,10 @@
 
 If Codex shows **New activity** while PocketPilot says **Live**, tap **PgDn** on the second key row until you reach the latest page. Use **PgUp** to review earlier pages. The down arrow in the top bar refreshes PocketPilot's own view without typing anything into the shell.
 
+On a slow connection, tap **Draft** to type locally. **Send text** inserts the whole line into the terminal. Check the prompt, then press **↵** to submit it. Use Draft only where the program expects text, and keep passwords out of it. Direct typing remains available for interactive prompts and shortcuts. The **ms** indicator shows the latest app ping to the agent.
+
+For faster history downloads, update both the app and agent. Build the new agent with `npm run build` and start it after your running tasks have finished. Restarting the agent ends its terminals. The updated app can also connect to an older agent.
+
 To start work at the laptop, type `devices` in the agent console, then `use <device-id>`, `open powershell Work`, and `attach <session-id>`. Run your CLI and press **Ctrl+]** to return to the local manager. Pull down to refresh the dashboard on the phone. Both interfaces control the same process.
 
 An unrelated terminal already open in Windows Terminal or VS Code cannot be imported. Start that task inside PocketPilot first. Restarting the agent loses its running processes. The history identifies interrupted sessions.

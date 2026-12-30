@@ -24,7 +24,7 @@ class _DirectClient implements HttpClient {
 class AgentSocket {
   WebSocket? _socket;
   StreamSubscription<dynamic>? _subscription;
-  final _messages = StreamController<AgentMessage>.broadcast();
+  final _messages = StreamController<AgentMessage>.broadcast(sync: true);
   final _errors = StreamController<Object>.broadcast();
   final _disconnects = StreamController<void>.broadcast();
   bool _disposed = false;
@@ -46,7 +46,7 @@ class AgentSocket {
         customClient: client,
         compression: CompressionOptions.compressionOff,
       ).timeout(const Duration(seconds: 12));
-      socket.pingInterval = const Duration(seconds: 15);
+      socket.pingInterval = const Duration(seconds: 6);
       if (_disposed) {
         await socket.close(WebSocketStatus.normalClosure);
         return;

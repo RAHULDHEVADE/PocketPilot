@@ -28,7 +28,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   }).strict()),
   envelope('session.list', z.object({}).strict()),
   envelope('session.rename', z.object({ name: z.string().trim().min(1).max(64) }).strict()),
-  envelope('session.attach', z.object({ afterSeq: z.number().int().nonnegative().optional() }).strict()),
+  envelope('session.attach', z.object({
+    afterSeq: z.number().int().nonnegative().optional(),
+    compactReplay: z.boolean().optional()
+  }).strict()),
   envelope('session.detach', z.object({}).strict()),
   envelope('session.close', z.object({}).strict()),
   envelope('terminal.input', z.object({ data: z.string().min(1).max(16384) }).strict()),

@@ -1,69 +1,256 @@
 # PocketPilot
 
-**Your laptop. In your pocket.** Control agent-owned PowerShell and CMD sessions from a Flutter Android app over a private Tailscale network. Windows does the work. Closing the phone app leaves the shells running.
+**Your laptop. In your pocket.** Start a PowerShell or CMD session on Windows, follow its output on Android, and reply to interactive tools like Codex from your phone. The shell keeps running when your phone disconnects, as long as the laptop stays awake and the agent stays open.
 
-**[Download Android APK (ARM64)](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest/download/PocketPilot-arm64.apk)** · [Install and pair](#first-installation) · [Security](docs/SECURITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
-
-| Laptop | Phone | Private connection |
-|---|---|---|
-| Windows 11 x64, Node.js 24.14+ (24.x) | Android ARM64 | Tailscale Serve over HTTPS |
+**[Download Android APK (ARM64)](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest/download/PocketPilot-arm64.apk)** · [First installation](#first-installation) · [Tailscale Serve](#4-set-up-tailscale-serve) · [Daily use](#daily-use) · [Use Codex](#use-codex) · [Troubleshooting](#troubleshooting)
 
 > [!WARNING]
-> Pairing gives the phone an interactive shell with your Windows account's privileges. Run PocketPilot as a standard user. Only pair devices you trust. Keep Tailscale Funnel disabled.
+> A paired phone can run commands with your Windows account’s privileges. Run the agent as a standard user, pair only a phone you trust, and keep public access disabled. The workspace folder sets the starting directory. It does not restrict what a shell can access.
 
-## Use your paired phone
+## How the connection works
 
-1. Leave the laptop awake with Tailscale running and the PocketPilot console open.
-2. Open **PocketPilot** and choose **Sessions**. Create a PowerShell session. Select its name to open the terminal.
-3. Start a CLI such as `codex` inside that terminal. Use the extra key rows for Tab, arrows, Escape, Ctrl+C and function keys.
-4. Return to the dashboard or disconnect. Open the same session again to review buffered output and reply to any pending prompt.
-5. Close the session only when you intend to end its process.
+| Component | What it does |
+|---|---|
+| **Tailscale** on both devices | Creates a private network called a *tailnet*. The phone can use mobile data while the laptop stays on Wi-Fi. |
+| **Tailscale Serve** on Windows | Gives the laptop a private HTTPS address and forwards requests to the agent on `127.0.0.1:7722`. |
+| **PocketPilot agent** on Windows | Runs your shells, generates pairing codes and keeps sessions alive. |
+| **PocketPilot app** on Android | Saves the laptop address and device credential, displays output and sends your input. |
 
-If Codex shows **New activity** while PocketPilot says **Live**, tap **PgDn** on the second key row until you reach the latest page. Use **PgUp** to review earlier pages. The down arrow in the top bar refreshes PocketPilot's own view without typing anything into the shell.
+**Do I have to pair every time?** No. Tailscale sign-in connects your devices to the network. PocketPilot pairing separately authorizes the phone to use the terminal. After pairing, you normally just open the app. No USB cable, public IP address or router port forwarding is required.
 
-On a slow connection, tap **Draft** to type locally. **Send text** inserts the whole line into the terminal. Check the prompt, then press **↵** to submit it. Use Draft only where the program expects text, and keep passwords out of it. Direct typing remains available for interactive prompts and shortcuts. The **ms** indicator shows the latest app ping to the agent.
+<details>
+<summary><strong>Hinglish mein quick guide</strong></summary>
 
-For faster history downloads, update both the app and agent. Build the new agent with `npm run build` and start it after your running tasks have finished. Restarting the agent ends its terminals. The updated app can also connect to an older agent.
+1. Laptop aur phone par **Tailscale** install karo. Dono par same Google account se login karo. Phone par VPN permission allow karo. Dono devices Tailscale mein dikhne chahiye.
+2. Neeche diye Windows setup commands se PocketPilot agent start karo. Jis window mein `PocketPilot>` dikhe, use khula rakho.
+3. Doosri PowerShell window mein [private HTTPS setup](#4-set-up-tailscale-serve) follow karo. `tailscale serve status` mein jo `https://…ts.net` address aaye, wahi phone mein daalna hai.
+4. Laptop par `PocketPilot>` ke saamne `pair` likho. Phone mein address, code aur device name daal kar **Pair and connect** dabao. Code sirf ek baar aur 5 minute ke liye valid hai.
+5. **Sessions → Create → PowerShell** se session banao. Uska naam tap karo aur usi terminal mein `codex` chalao. Baad mein wapas aane ke liye wahi session kholo. **Close session** dabane se process band ho jaata hai.
+6. Laptop restart hua toh agent dobara start karo. Pairing save rehti hai, lekin purana running process wapas nahi aata. Sirf phone disconnect hua tha toh wahi session chal raha hoga.
 
-To start work at the laptop, type `devices` in the agent console, then `use <device-id>`, `open powershell Work`, and `attach <session-id>`. Run your CLI and press **Ctrl+]** to return to the local manager. Pull down to refresh the dashboard on the phone. Both interfaces control the same process.
-
-An unrelated terminal already open in Windows Terminal or VS Code cannot be imported. Start that task inside PocketPilot first. Restarting the agent loses its running processes. The history identifies interrupted sessions.
+</details>
 
 ## First installation
 
-Install [Git](https://git-scm.com/downloads/win) and [Node.js 24](https://nodejs.org/en/download) on Windows. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same tailnet. You only need Flutter and the Android SDK if you want to build the APK yourself.
+### 1. Install the tools
 
-### 1. Install and start the Windows agent
+| Device | What to install |
+|---|---|
+| Windows 11 x64 | [Git for Windows](https://git-scm.com/downloads/win), [Node.js 24](https://nodejs.org/en/download) with npm **(24.14 or newer in the 24.x series)** and [Tailscale for Windows](https://tailscale.com/docs/install/windows) |
+| ARM64 Android phone | [Tailscale for Android](https://tailscale.com/docs/install/android) and the [PocketPilot APK](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest) |
 
-In PowerShell, use a short path for the checkout to avoid Windows path length problems.
+On Android, open the release page, expand **Assets**, download **PocketPilot-arm64.apk** and open it to install. If Android asks for permission, allow installs from that source only if you trust the download. You can turn that permission off afterward. Keep [Play Protect](https://support.google.com/android/answer/9457058?hl=en) enabled. The release includes the APK’s SHA-256 checksum.
+
+The prebuilt APK needs no Flutter SDK, Android Studio or USB debugging. If you prefer to compile it, follow [Build the Android app](docs/SETUP.md#android-build).
+
+### 2. Connect both devices to Tailscale
+
+1. **Windows** — Open Tailscale. Click the tray icon near the clock. If it is hidden, click **^** to see more icons. Choose **Log in** and complete sign-in in the browser. Use the same tray menu if no sign-in window appeared during installation.
+2. **Android** — Open Tailscale, tap **Get Started**, allow the VPN connection and sign in. For a personal setup, choose the **same sign-in provider and account** as Windows. For example, use the same Gmail address on both.
+3. Turn on the connection in Tailscale. Check that both the laptop and the phone appear in the same tailnet in the app or on the [Machines page](https://login.tailscale.com/admin/machines). Leave **Exit node** set to **None** unless you already use one for another purpose.
+4. Open **PowerShell** again after installing the tools and check the installed tools and network.
 
 ```powershell
+git --version
+node --version
+npm.cmd --version
+tailscale version
+tailscale status
+```
+
+Find the phone’s machine name in the status output. If it is called `my-phone`, test it with `tailscale ping my-phone`. Replace `my-phone` with the name you actually see. A reply confirms the devices can reach each other. If the phone lists only itself, check the laptop’s sign-in and selected tailnet first.
+
+For eligible personal use, the [Tailscale Personal plan](https://tailscale.com/pricing?plan=personal) covers this two-device setup for free. PocketPilot needs no paid backend. Any CLI or AI service you run has its own terms.
+
+### 3. Start the Windows agent
+
+**Window A** — Open PowerShell as your regular Windows user and run these commands once. They create a `PocketPilot` folder under your Windows home directory.
+
+```powershell
+Set-Location $HOME
 git clone https://github.com/RAHULDHEVADE/PocketPilot.git
-Set-Location PocketPilot
-npm ci --prefix services/windows-agent
-npm run build
+Set-Location .\PocketPilot
+npm.cmd ci --prefix services/windows-agent
+npm.cmd run build
 .\scripts\Start-Agent.ps1
 ```
 
-Leave the console running. To work in a different project, see the [workspace and startup options](docs/SETUP.md#windows).
+Look for `PocketPilot listening on 127.0.0.1:7722/ws` and the `PocketPilot>` prompt. **Leave this window open.** It now accepts agent commands such as `pair`, `devices` and `status`. Use another PowerShell window for the next step.
 
-### 2. Install the Android app
+<details>
+<summary>Choose a different working folder or start without a PowerShell script</summary>
 
-Open the [latest release](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest) on your ARM64 Android phone. Download **PocketPilot-arm64.apk** and open the file to install it. The release includes its SHA-256 checksum. You can also [build the APK yourself](docs/SETUP.md#android-build). Android requires the same signing key for in-place upgrades.
-
-### 3. Pair over your private network
-
-The agent listens on `127.0.0.1:7722`. In another terminal, check existing routes. Run the last command only if the HTTPS root on port 443 is free and Funnel is disabled.
+The default folder is the PocketPilot repository. To start in an existing project, use the following command **instead of** the last line above. Replace the example path with your own.
 
 ```powershell
-tailscale serve status
-tailscale funnel status
-tailscale serve --bg 7722
+.\scripts\Start-Agent.ps1 -Workspace 'C:\Projects\MyApp'
 ```
 
-Enter the exact HTTPS origin from Serve on the phone. Type `pair` in the agent console, enter the generated one-time code privately on the phone, and choose **Pair and connect**.
+If Windows blocks PowerShell scripts, you can start the compiled agent directly from the repository folder without changing your execution policy.
 
-**Try it** — Open a PowerShell session, run `$PID`, disconnect, and reopen the same session. The process ID should stay the same while the laptop is awake and the agent is running. After a laptop restart, start the agent again or enable [optional sign-in startup](docs/SETUP.md#windows). The phone saves its pairing.
+```powershell
+$env:POCKETPILOT_ROOT = (Get-Location).Path
+node.exe .\services\windows-agent\dist\src\index.js
+```
+
+Run only one agent at a time.
+
+</details>
+
+### 4. Set up Tailscale Serve
+
+**Window B** — Open a second PowerShell window. Check the agent and existing Tailscale routes first.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:7722/health
+tailscale serve status
+tailscale funnel status
+```
+
+The health check should show `ok` and `PocketPilot`. If it fails, fix Window A first.
+
+- If there is no existing configuration for HTTPS port 443, run the commands below.
+- If you already see a **tailnet only** route to `http://127.0.0.1:7722`, keep it and skip to the phone check.
+- If another service uses that root, or you see a public Funnel route for it, stop here. Do not overwrite it or reset all Tailscale routes. PocketPilot expects its own private HTTPS root.
+
+> [!NOTE]
+> The certificate can make your machine’s DNS name visible in public certificate logs. Choose a non-sensitive machine name before enabling HTTPS. Access to the service stays private with Serve. [Learn about certificate transparency](https://tailscale.com/docs/how-to/set-up-https-certificates).
+
+On a shared tailnet, [restrict access](https://tailscale.com/docs/features/access-control) to the devices you trust before sharing the agent.
+
+```powershell
+tailscale serve --bg 7722
+tailscale serve status
+```
+
+**If Tailscale asks for approval**
+
+1. Open the link printed in Window B. Enable **Serve** and **HTTPS**. Leave **Funnel** off.
+2. If HTTPS is unavailable, open [Admin console → DNS](https://login.tailscale.com/admin/dns). Enable **MagicDNS**, then select **Enable HTTPS** under **HTTPS Certificates**. You may need your tailnet administrator’s help.
+3. Check `tailscale serve status` again. If the route is still missing and port 443 is free, rerun `tailscale serve --bg 7722`. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) manages the certificate.
+
+#### Which address goes on the phone?
+
+Your laptop’s `tailscale serve status` output should look like this example.
+
+```text
+https://laptop.example.ts.net (tailnet only)
+|-- / proxy http://127.0.0.1:7722
+```
+
+Use your own hostname in place of `laptop.example.ts.net`.
+
+| Where | What to enter |
+|---|---|
+| Android browser, for a one-time test | `https://laptop.example.ts.net/health` |
+| PocketPilot’s **Tailscale address** field | `https://laptop.example.ts.net` |
+
+With Tailscale connected on the phone, open the **browser test** address. Look for `{"status":"ok","service":"PocketPilot"}`. This confirms the phone can reach the laptop before you pair.
+
+Copy just the HTTPS address into PocketPilot. Leave out `(tailnet only)`, `/health`, `/ws` and `:7722`. The app builds the WebSocket path itself. A `100.x.x.x` address, the Tailscale admin link and `localhost` will not work in this field.
+
+### 5. Pair the phone
+
+1. Return to **Window A**. At `PocketPilot>`, type `pair` and press Enter.
+2. A single-use code appears with an expiry time. You have **five minutes** to use it. Keep it private.
+3. Open **PocketPilot** on Android and fill in these three fields.
+
+   | Field | Value |
+   |---|---|
+   | **Tailscale address** | The HTTPS address from Window B, ending in `.ts.net` |
+   | **One-time pairing code** | The complete code from Window A, with the same capitalization |
+   | **Device name** | A friendly name such as `My phone` |
+
+4. Tap **Pair and connect**. The dashboard should say **Connected securely**. Type `devices` in Window A to check that your phone is listed as active.
+
+PocketPilot saves the address and a device credential in Android secure storage. The device ID shown by `devices` is for local management. You do not enter it on every connection.
+
+### 6. Check that a session survives disconnection
+
+1. Tap **Sessions → Create**. Name the session `Work`, select **PowerShell**, leave **Working directory** blank and tap **Create**.
+2. Tap **Work** to open it. Run these two commands **inside the phone terminal**.
+
+   ```powershell
+   46 + 27
+   $PID
+   ```
+
+3. Expect `73` followed by a process ID. Note the ID. Go back to **Overview**, tap the **Disconnect** icon, then **Connect to laptop**.
+4. Open the same **Work** session and run `$PID` again. If the ID matches, you are back in the original process. For an away-from-home check, turn off Wi-Fi on the phone, keep Tailscale connected over mobile data and repeat the test.
+
+## Daily use
+
+**After restarting Windows**, sign in, make sure Tailscale is connected, then run the following in PowerShell if the agent is not already open.
+
+```powershell
+Set-Location "$HOME\PocketPilot"
+.\scripts\Start-Agent.ps1
+```
+
+On Android, connect Tailscale and open PocketPilot. If it does not connect automatically, tap **Connect to laptop**. You can enable **Settings → Automatic reconnect**. [Serve started with `--bg`](https://tailscale.com/docs/reference/tailscale-cli/serve#effects-of-rebooting-and-restarting) normally resumes after a reboot.
+
+| What happened? | What to do |
+|---|---|
+| Phone locked, rebooted or changed networks | Reconnect and select the existing running session. |
+| Laptop is asleep | Wake it and check Tailscale. Keep the laptop awake and ventilated while you need remote access. |
+| Laptop rebooted or agent stopped | Start the agent and create a new shell. Pairing normally survives. A stopped process cannot be restored. |
+| You want to leave a task running | Go back or choose **Detach terminal**. **Close session** ends the process. |
+
+### Optional automatic startup
+
+From the repository folder, run `.\scripts\Startup.ps1` once. This opens a visible agent console when **your Windows user signs in**. Keep the repository in place. The shortcut uses the default workspace. To remove the shortcut, run `.\scripts\Startup.ps1 -Remove`.
+
+## Use Codex
+
+**Start on the phone** — Open a PocketPilot PowerShell session, navigate to your project and run `codex`. The CLI must already be installed and available on the laptop. Complete its sign-in and project trust prompts yourself.
+
+**Start on the laptop** — Use the local agent console so the phone can attach to the same shell. An ordinary Windows Terminal or VS Code shell started outside PocketPilot cannot be imported.
+
+| At `PocketPilot>` | What happens |
+|---|---|
+| `devices` | Find the active phone’s ID. |
+| `use DEVICE_ID` | Select that phone as the owner. Replace `DEVICE_ID` with its actual ID. |
+| `open powershell Work` | Create a PowerShell process. For CMD, use `open cmd Work`. |
+| `sessions` | Find the session ID for `Work`. |
+| `attach SESSION_ID` | Replace `SESSION_ID` with that ID to enter the running shell. |
+
+Run `codex` **inside the attached shell**. Press **Ctrl+]** to return to the agent console without stopping Codex. On the phone, pull down on **Overview** to refresh, then tap **Work**. Both devices control the same process.
+
+### Typing and catching up
+
+- **Draft → Send text** lets you type locally and send one line at once. Check the prompt, then press **↵** to submit. Avoid passwords in Draft. The **ms** number shows the latest app ping to the agent.
+- **PgUp / PgDn** scroll through Codex history. If Codex says **New activity** or **Back to bottom**, tap **PgDn** until you see the latest page.
+- **Down arrow in the top bar** jumps to live terminal output and requests a redraw. It sends no keystrokes to Codex. Older lines outside the replay buffer cannot be recovered.
+
+## Troubleshooting
+
+| Symptom | First check |
+|---|---|
+| Tailscale sign-in did not appear | Open the tray icon near the Windows clock and choose **Log in**. |
+| Phone cannot open the HTTPS health page | Check both devices in `tailscale status`, then check `tailscale serve status` in Window B. Verify the exact hostname and tailnet access to port 443. |
+| Phone shows HTTP 502 | Check Window A and rerun the local health check. Serve needs a running agent. |
+| Browser works but the app rejects the address | Remove `/health` and any port. Use only `https://machine.tailnet.ts.net` with your real hostname. |
+| Code expired or was already used | Type `pair` again at `PocketPilot>`. Enter the new code on the phone. |
+| A running session is missing | Check which phone owns it. Pairing again creates a new device identity. Use `devices`, `use DEVICE_ID` and `sessions` to check the original owner. |
+| Agent reports that the port is in use | Check whether the agent is already running before starting another copy. |
+
+**Lost phone?** At `PocketPilot>`, use `devices` and `revoke DEVICE_ID`. Remove the phone from Tailscale too. **Forget this device** on Android only clears local credentials. See [Security and recovery](docs/SECURITY.md).
+
+## Update or stop PocketPilot
+
+Finish your tasks before typing `stop` at `PocketPilot>`. Stopping the agent ends its shells. The Serve route stays configured independently. If retiring the installation, [remove the dedicated route](docs/SETUP.md#private-network).
+
+To update the Windows agent after stopping it, run these commands in PowerShell.
+
+```powershell
+Set-Location "$HOME\PocketPilot"
+git pull --ff-only
+npm.cmd ci --prefix services/windows-agent
+npm.cmd run build
+.\scripts\Start-Agent.ps1
+```
+
+On Android, install the [latest APK](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest) over the previous release. In-place updates require the same signing key. If you built the original APK yourself, use your original local key for updates.
 
 ## Project map
 
@@ -74,8 +261,6 @@ Enter the exact HTTPS origin from Serve on the phone. Type `pair` in the agent c
 | [packages/protocol](packages/protocol) | Wire format and message types |
 | [scripts](scripts) | Manual launch, local release signing and optional login startup |
 | [docs](docs) | [Architecture](docs/ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [setup](docs/SETUP.md), [security](docs/SECURITY.md), [testing](docs/TESTING.md) and [troubleshooting](docs/TROUBLESHOOTING.md) |
-
-No PocketPilot cloud backend, public port forwarding, paid API key or paid notification service is required. The local agent and test clients can work independently of any cloud backend. Remote access uses the [Tailscale Personal plan](https://tailscale.com/pricing?plan=personal), subject to its eligibility and service limits. Any separate CLI you choose has its own requirements and terms.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 **Your laptop. In your pocket.** Start a PowerShell or CMD session on Windows, follow its output on Android, and reply to interactive tools like Codex from your phone. The shell keeps running when your phone disconnects, as long as the laptop stays awake and the agent stays open.
 
-**[Download Android APK (ARM64)](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest/download/PocketPilot-arm64.apk)** · [First installation](#first-installation) · [Tailscale Serve](#4-set-up-tailscale-serve) · [Daily use](#daily-use) · [Use Codex](#use-codex) · [Troubleshooting](#troubleshooting)
+**[Download Android APK (ARM64)](https://github.com/RAHULDHEVADE/PocketPilot/releases/latest/download/PocketPilot-arm64.apk)** · [First installation](#first-installation) · [Tailscale Serve](#4-set-up-tailscale-serve) · [Get your address and pairing code](#5-pair-the-phone) · [Daily use](#daily-use) · [Use Codex](#use-codex) · [Troubleshooting](#troubleshooting)
 
 > [!WARNING]
 > A paired phone can run commands with your Windows account’s privileges. Run the agent as a standard user, pair only a phone you trust, and keep public access disabled. The workspace folder sets the starting directory. It does not restrict what a shell can access.
@@ -23,10 +23,12 @@
 
 1. Laptop aur phone par **Tailscale** install karo. Dono par same Google account se login karo. Phone par VPN permission allow karo. Dono devices Tailscale mein dikhne chahiye.
 2. Neeche diye Windows setup commands se PocketPilot agent start karo. Jis window mein `PocketPilot>` dikhe, use khula rakho.
-3. Doosri PowerShell window mein [private HTTPS setup](#4-set-up-tailscale-serve) follow karo. `tailscale serve status` mein jo `https://…ts.net` address aaye, wahi phone mein daalna hai.
-4. Laptop par `PocketPilot>` ke saamne `pair` likho. Phone mein address, code aur device name daal kar **Pair and connect** dabao. Code sirf ek baar aur 5 minute ke liye valid hai.
+3. **Tailscale address** ke liye doosri PowerShell window mein [private HTTPS setup](#4-set-up-tailscale-serve) karo. `tailscale serve status` chalao. Pehli line se sirf apna `https://…ts.net` address phone mein daalo.
+4. **One-time pairing code** ke liye pehli window mein `PocketPilot>` ke saamne `pair` likhkar Enter dabao. Expiry time ke neeche jo 32 characters dikhen, unhe bilkul waise hi phone mein daalo. Code 5 minute ke andar sirf ek baar chalega. **Device name** khud rakho, jaise `My Android`. Phir **Pair and connect** dabao. [Example dekho](#5-pair-the-phone).
 5. **Sessions → Create → PowerShell** se session banao. Uska naam tap karo aur usi terminal mein `codex` chalao. Baad mein wapas aane ke liye wahi session kholo. **Close session** dabane se process band ho jaata hai.
 6. Laptop restart hua toh agent dobara start karo. Pairing save rehti hai, lekin purana running process wapas nahi aata. Sirf phone disconnect hua tha toh wahi session chal raha hoga.
+
+Phone connect karne ke liye kisi se ID maangne ki zaroorat nahi hai. [Device ID aur session ID](#find-your-device-id-and-session-id) laptop se terminal manage karne ke liye hain. Phone par bas session ka naam tap karo.
 
 </details>
 
@@ -151,19 +153,27 @@ Copy just the HTTPS address into PocketPilot. Leave out `(tailnet only)`, `/heal
 
 ### 5. Pair the phone
 
-1. Return to **Window A**. At `PocketPilot>`, type `pair` and press Enter.
-2. A single-use code appears with an expiry time. You have **five minutes** to use it. Keep it private.
-3. Open **PocketPilot** on Android and fill in these three fields.
+**Where do I get my address and unique code?** Both come from your own laptop. You can get them yourself without contacting the project author. Open PocketPilot on Android and have the pairing screen ready.
 
-   | Field | Value |
-   |---|---|
-   | **Tailscale address** | The HTTPS address from Window B, ending in `.ts.net` |
-   | **One-time pairing code** | The complete code from Window A, with the same capitalization |
-   | **Device name** | A friendly name such as `My phone` |
+| Field on your phone | Where to get it |
+|---|---|
+| **TAILSCALE ADDRESS** | In **Window B** (regular PowerShell), run `tailscale serve status`. Take just the `https://…ts.net` address from the first line of the route for port 7722. If it is missing, [finish Step 4](#4-set-up-tailscale-serve). |
+| **ONE-TIME PAIRING CODE** | In **Window A** (the [agent console from Step 3](#3-start-the-windows-agent)), type `pair` at `PocketPilot>` and press Enter. The agent prints a fresh code on the line below the expiry time. |
+| **DEVICE NAME** | Choose a label you will recognize on the laptop, such as `My Android`. No phone serial number or Tailscale ID is needed. |
 
-4. Tap **Pair and connect**. The dashboard should say **Connected securely**. Type `devices` in Window A to check that your phone is listed as active.
+**Example of Window A** — Type only `pair`. The code below is made up. Use the one on your own screen.
 
-PocketPilot saves the address and a device credential in Android secure storage. The device ID shown by `devices` is for local management. You do not enter it on every connection.
+```text
+PocketPilot> pair
+Pairing code (single use, expires 4:35:00 PM):
+DemoOnly_aB3d-1234567890_XyZ7890
+```
+
+1. Enter **only the last line** in the code field. Copy all **32 characters** exactly, including uppercase letters, lowercase letters, `-` and `_`. Keep the code private.
+2. Tap **Pair and connect** within **five minutes**. Each code works once. If it expires before you finish, run `pair` again.
+3. Look for **Connected securely** on the phone. Type `devices` at `PocketPilot>` to check that the name you chose appears as `active`.
+
+**Next time**, open the app and tap **Connect to laptop** if needed. PocketPilot saves the address and a device credential in Android secure storage. Pairing again creates a new device ID, so use the saved connection to get back to your existing sessions. For a second phone, generate a separate code.
 
 ### 6. Check that a session survives disconnection
 
@@ -216,6 +226,30 @@ From the repository folder, run `.\scripts\Startup.ps1` once. This opens a visib
 
 Run `codex` **inside the attached shell**. Press **Ctrl+]** to return to the agent console without stopping Codex. On the phone, pull down on **Overview** to refresh, then tap **Work**. Both devices control the same process.
 
+### Find your device ID and session ID
+
+These IDs are for commands in **Window A**. On Android, simply tap the session name. The examples below use fictional IDs. In each list, copy everything **before the first vertical bar** on the matching row, including the hyphens.
+
+**Device ID** — After pairing, type `devices`. Find your phone by the name you entered in Step 5. Use its ID after `use` to select the owner of the sessions.
+
+```text
+PocketPilot> devices
+11111111-1111-4111-8111-111111111111 | My Android | active | last seen 1/1/2026, 4:31:00 PM
+PocketPilot> use 11111111-1111-4111-8111-111111111111
+```
+
+If you see `No paired devices.`, [pair your phone first](#5-pair-the-phone). The `active` label means the device still has permission, even if it is currently offline.
+
+**Session ID** — Type `sessions` after selecting the phone. Find the `running` row for your terminal and use its ID after `attach`. If the list is empty, create a session on the phone or type `open powershell Work`, then run `sessions` again.
+
+```text
+PocketPilot> sessions
+22222222-2222-4222-8222-222222222222 | running | powershell | Work
+PocketPilot> attach 22222222-2222-4222-8222-222222222222
+```
+
+The shorter number printed by `$PID` in Step 6 identifies the Windows process. Only the full session ID works with `attach`.
+
 ### Typing and catching up
 
 - **Draft → Send text** lets you type locally and send one line at once. Check the prompt, then press **↵** to submit. Avoid passwords in Draft. The **ms** number shows the latest app ping to the agent.
@@ -230,6 +264,7 @@ Run `codex` **inside the attached shell**. Press **Ctrl+]** to return to the age
 | Phone cannot open the HTTPS health page | Check both devices in `tailscale status`, then check `tailscale serve status` in Window B. Verify the exact hostname and tailnet access to port 443. |
 | Phone shows HTTP 502 | Check Window A and rerun the local health check. Serve needs a running agent. |
 | Browser works but the app rejects the address | Remove `/health` and any port. Use only `https://machine.tailnet.ts.net` with your real hostname. |
+| PowerShell says `pair` is not recognized | Switch to the [agent window](#3-start-the-windows-agent) showing `PocketPilot>`. If you attached to a shell there, press **Ctrl+]** to return to the prompt. |
 | Code expired or was already used | Type `pair` again at `PocketPilot>`. Enter the new code on the phone. |
 | A running session is missing | Check which phone owns it. Pairing again creates a new device identity. Use `devices`, `use DEVICE_ID` and `sessions` to check the original owner. |
 | Agent reports that the port is in use | Check whether the agent is already running before starting another copy. |

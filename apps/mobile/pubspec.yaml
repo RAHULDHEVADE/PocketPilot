@@ -1,0 +1,24 @@
+name: pocketpilot
+description: "PocketPilot private Windows terminal companion for Android."
+publish_to: 'none'
+version: 0.1.1+2
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.5.0
+  xterm_plus: 4.2.0
+  flutter_secure_storage: ^11.2.0
+
+dev_dependencies:
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

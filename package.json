@@ -1,0 +1,12 @@
+{
+  "name": "pocketpilot",
+  "private": true,
+  "scripts": {
+    "verify": "npm test && npm run check-mobile",
+    "phone": "npm run build && node services/windows-agent/dist/tests/phone.js",
+    "check-mobile": "cd apps/mobile && flutter analyze && flutter test",
+    "build": "npm --prefix services/windows-agent run build",
+    "test": "npm --prefix services/windows-agent test",
+    "start": "npm --prefix services/windows-agent start"
+  }
+}

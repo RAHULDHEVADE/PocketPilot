@@ -185,6 +185,14 @@ void main() {
       expect(find.textContaining('Older lines expired'), findsNothing);
       expect(scroll.offset, closeTo(scroll.position.maxScrollExtent, 1));
       expect(wire.sent.where((m) => m.type == 'terminal.input'), isEmpty);
+      await tester.tap(find.text('PgUp'));
+      await tester.tap(find.text('PgDn'));
+      expect(
+        wire.sent
+            .where((m) => m.type == 'terminal.input')
+            .map((m) => m.payload['data']),
+        ['\x1b[5~', '\x1b[6~'],
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       controller.dispose();

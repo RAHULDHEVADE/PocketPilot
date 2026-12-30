@@ -19,6 +19,8 @@
 4. Return to the dashboard or disconnect. Open the same session again to review buffered output and reply to any pending prompt.
 5. Close the session only when you intend to end its process.
 
+If Codex shows **New activity** while PocketPilot says **Live**, tap **PgDn** on the second key row until you reach the latest page. Use **PgUp** to review earlier pages. The down arrow in the top bar refreshes PocketPilot's own view without typing anything into the shell.
+
 To start work at the laptop, type `devices` in the agent console, then `use <device-id>`, `open powershell Work`, and `attach <session-id>`. Run your CLI and press **Ctrl+]** to return to the local manager. Pull down to refresh the dashboard on the phone. Both interfaces control the same process.
 
 An unrelated terminal already open in Windows Terminal or VS Code cannot be imported. Start that task inside PocketPilot first. Restarting the agent loses its running processes. The history identifies interrupted sessions.

@@ -12,6 +12,7 @@
 | Session state lost | A shutdown, crash or reboot ended process access. Create a new shell. SQLite cannot restore a process. |
 | Older lines expired | The laptop's bounded history filled up. The app restores retained output and briefly shows a notice. Earlier lines cannot be recovered. |
 | Terminal looks stuck | Check the status below the session name. **Replaying** means the phone is catching up. **Live** means the replay is complete. The number advances when output arrives. Tap the down arrow to jump to live output and request a redraw. This skips pending replay and keeps the shell open. A quiet shell may have nothing new to draw. |
+| Codex shows “New activity” or “Back to bottom” while Live advances | Codex has its own scroll position. Tap **PgDn** on the second key row until the prompt disappears. **PgUp** moves toward older pages. The top-bar arrow only refreshes the terminal view. It never sends a key into your running program. |
 | No Android alert | Enable notifications in Settings and grant Android permission. Background restrictions can suspend the socket. Reopen the app to refresh. |
 | CLI command missing | Verify the executable is on the user PATH before starting the agent. PowerShell uses -NoProfile. Use an absolute executable path if necessary. |
 | Android test app disappeared | Flutter integration tests can remove the separate debug package on teardown. Install the signed arm64 APK for normal use. |

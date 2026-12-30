@@ -335,6 +335,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        _key('PgUp', '\x1b[5~', width: 50),
+                        const SizedBox(width: 5),
+                        _key('PgDn', '\x1b[6~', width: 50),
+                        const SizedBox(width: 5),
                         for (
                           var index = 0;
                           index < _functionKeys.length;
